@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>PetGrow Relatórios</title>
+
+<script src="https://npmcdn.com/parse/dist/parse.min.js"></script>
+
+<style>
+
+:root{
+ --orange:#FC6621;
+ --green:#2ecc71;
+ --blue:#3498db;
+ --bg:#f6f7fb;
+ --beige:#EBD1C2;
+}
+
+*{
+ box-sizing:border-box;
+ font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;
+}
+
+body{
+ margin:0;
+ background:var(--bg);
+}
+
+.topbar{
+ background:#FC6621;
+ color:#fff;
+ padding:18px;
+ display:flex;
+ align-items:center;
+ gap:14px;
+}
+
+.logo{
+ width:42px;
+ height:42px;
+ object-fit:contain;
+}
+
+.topbar h2{
+ margin:0;
+ font-size:2rem;
+}
+
+.container{
+ padding:14px;
+}
+
+.card{
+ background:#fff;
+ border-radius:18px;
+ padding:16px;
+ margin-bottom:14px;
+}
+
+select,input,textarea{
+ width:100%;
+ padding:10px;
+ margin-top:8px;
+ margin-bottom:12px;
+ border:2px solid #FF661A;
+ border-radius:10px;
+}
+
+button{
+ border:none;
+ border-radius:14px;
+ padding:14px;
+ font-weight:700;
+ color:#fff;
+ cursor:pointer;
+}
+
+.btn-open{
+ background:var(--orange);
+}
+
+.btn-print{
+ background:var(--blue);
+}
+
+.actions{
+ display:flex;
+ gap:12px;
+}
+
+.metric{
+ margin-bottom:14px;
+}
+
+.metric-head{
+ display:flex;
+ justify-content:space-between;
+ font-weight:700;
+ margin-bottom:6px;
+}
+
+.bar{
+ height:22px;
+ background:var(--beige);
+ border-radius:12px;
+ overflow:hidden;
+}
+
+.fill{
+ height:100%;
+}
+
+.m1{background:#FF661A;}
+.m2{background:#2ecc71;}
+.m3{background:#3498db;}
+.m4{background:#9b59b6;}
+
+.hist-card{
+ background:#fff;
+ border-left:5px solid #2ecc71;
+ padding:12px;
+ margin-bottom:10px;
+ border-radius:10px;
+}
+
+@media(max-width:600px){
+
+ .actions{
+  flex-direction:column;
+ }
+
+}
+
+@media print{
+
+ .actions,
+ select,
+ input{
+  display:none;
+ }
+ 
+ #opcaoMetricas{
+ display:none !important;
+}
+
+ body{
+  background:white;
+ }
+
+ .card{
+  border:1px solid #ddd;
+ }
+
+}
+
+</style>
+</head>
+
+<body>
+
+<header class="topbar">
+
+<img
+ class="logo"
+ src="https://play-lh.googleusercontent.com/R2qRv_VzzwD2k_3r9TMpZEa0N15JypDd7wjzsy4Mu5jmerILQxGqwM_ifwobN6VtBY0"
+>
+
+<h2>PetGrow - Relatórios</h2>
+
+</header>
+
+<div class="container">
+
+<div class="card">
+
+<h3>Relatório Individual</h3>
+
+<select id="lojaSelect"></select>
+
+<select id="colaboradorSelect"></select>
+
+<input type="date" id="inicio">
+
+<input type="date" id="fim">
+
+<input
+ id="autor"
+ placeholder="Nome do gestor"
+>
+<label
+ id="opcaoMetricas"
+ style="display:flex;align-items:center;gap:8px;margin-bottom:12px;"
+>
+  <input
+    type="checkbox"
+    id="mostrarMetricas"
+    checked
+    style="width:auto;margin:0;"
+  >
+  Exibir métricas e ocorrências no relatório
+</label>
+
+<div class="actions">
+
+<button
+ class="btn-open"
+ onclick="gerarRelatorio()"
+>
+Carregar
+</button>
+
+</div>
+
+</div>
+
+<div id="conteudo" style="display:none">
+
+<div
+ class="card"
+ id="metricasCard"
+>
+
+<h2 id="nomeColaborador"></h2>
+
+<div id="metricas"></div>
+
+</div>
+
+<div
+ class="card"
+ id="ocorrenciasCard"
+>
+
+<h3>Ocorrências</h3>
+
+<div id="ocorrencias"></div>
+
+</div>
+
+<div class="card">
+
+<h3>Avaliação do Gestor</h3>
+
+<textarea
+ id="textoRelatorio"
+ rows="10"
+></textarea>
+
+<div class="actions">
+
+<button
+ class="btn-open"
+ onclick="salvarRelatorio()"
+>
+Salvar Relatório
+</button>
+
+<button
+ class="btn-print"
+ onclick="window.print()"
+>
+Imprimir PDF
+</button>
+
+</div>
+
+</div>
+
+</div>
+
+</div>
+
+<script>
+
+Parse.initialize(
+"ZSd4EGTS16Zt4s1mLq4aE3SwPxtP8ts3F6U3LfhN",
+"dZ5p1OD3slefHO7fXbrepsh80LMPDVvo14DFUPhP"
+);
+
+Parse.serverURL =
+"https://parseapi.back4app.com/";
+
+let colaboradorAtual = null;
+
+function impacto(tipo){
+
+ return {
+  pos:2,
+  neg:-2,
+  carta:-4,
+  advert:-6,
+  susp:-8,
+  falta:-8
+ }[tipo] || 0;
+
+}
+
+function limitar(v){
+
+ return Math.max(
+  0,
+  Math.min(100,v)
+ );
+
+}
+
+async function carregarLojas(){
+
+ const Loja =
+ Parse.Object.extend("Loja");
+
+ const q =
+ new Parse.Query(Loja);
+
+ q.equalTo("ativo",true);
+
+ const lojas =
+ await q.find();
+
+ lojaSelect.innerHTML =
+ lojas.map(l =>
+
+ `<option value="${l.id}">
+   ${l.get("nome")}
+ </option>`
+
+ ).join("");
+
+ await carregarColaboradores();
+
+}
+
+async function carregarColaboradores(){
+
+ const Loja =
+ Parse.Object.extend("Loja");
+
+ const loja =
+ new Loja();
+
+ loja.id =
+ lojaSelect.value;
+
+ const Colaborador =
+ Parse.Object.extend("Colaborador");
+
+ const q =
+ new Parse.Query(Colaborador);
+
+ q.equalTo("ativo",true);
+ q.equalTo("loja",loja);
+
+ const dados =
+ await q.find();
+
+ colaboradorSelect.innerHTML =
+ dados.map(c =>
+
+ `<option value="${c.id}">
+   ${c.get("nome")}
+ </option>`
+
+ ).join("");
+
+}
+
+lojaSelect?.addEventListener?.(
+ "change",
+ carregarColaboradores
+);
+
+async function gerarRelatorio(){
+
+ colaboradorAtual =
+ colaboradorSelect.value;
+
+ conteudo.style.display =
+ "block";
+
+ const exibirDetalhes =
+ document.getElementById(
+   "mostrarMetricas"
+ ).checked;
+
+ document.getElementById(
+   "metricasCard"
+ ).style.display =
+ exibirDetalhes
+ ? "block"
+ : "none";
+
+ document.getElementById(
+   "ocorrenciasCard"
+ ).style.display =
+ exibirDetalhes
+ ? "block"
+ : "none";
+
+ if(exibirDetalhes){
+
+   await carregarMetricas();
+
+   await carregarOcorrencias();
+
+ }
+
+}
+
+async function carregarMetricas(){
+
+ let base = {
+  m1:50,
+  m2:50,
+  m3:50,
+  m4:50
+ };
+
+ const Colaborador =
+ Parse.Object.extend("Colaborador");
+
+ const c =
+ new Colaborador();
+
+ c.id =
+ colaboradorAtual;
+
+ const Ocorrencia =
+ Parse.Object.extend("Ocorrencia");
+
+ const q =
+ new Parse.Query(Ocorrencia);
+
+ q.equalTo(
+  "colaborador",
+  c
+ );
+
+ const dados =
+ await q.find();
+
+ dados.forEach(o=>{
+
+  const area =
+  o.get("area");
+
+  const tipo =
+  o.get("tipo");
+
+  base[area] =
+  limitar(
+   base[area] +
+   impacto(tipo)
+  );
+
+ });
+
+ metricas.innerHTML =
+
+ Object.entries(base)
+
+ .map(([k,v],i)=>`
+
+ <div class="metric">
+
+  <div class="metric-head">
+
+   <span>
+   ${
+    [
+     "Atendimento",
+     "Colaboração",
+     "Responsabilidade",
+     "Conhecimento"
+    ][i]
+   }
+   </span>
+
+   <span>${v}%</span>
+
+  </div>
+
+  <div class="bar">
+
+   <div
+    class="fill m${i+1}"
+    style="width:${v}%"
+   ></div>
+
+  </div>
+
+ </div>
+
+ `)
+
+ .join("");
+
+ const qc =
+ new Parse.Query(
+  Colaborador
+ );
+
+ const colab =
+ await qc.get(
+  colaboradorAtual
+ );
+
+ nomeColaborador.textContent =
+ colab.get("nome");
+
+}
+
+async function carregarOcorrencias(){
+
+ const Colaborador =
+ Parse.Object.extend("Colaborador");
+
+ const c =
+ new Colaborador();
+
+ c.id =
+ colaboradorAtual;
+
+ const Ocorrencia =
+ Parse.Object.extend("Ocorrencia");
+
+ const q =
+ new Parse.Query(Ocorrencia);
+
+ q.equalTo(
+  "colaborador",
+  c
+ );
+
+ q.descending(
+  "createdAt"
+ );
+
+ const dados =
+ await q.find();
+
+ ocorrencias.innerHTML =
+
+ dados.map(o => `
+
+ <div class="hist-card">
+
+  <strong>
+   ${o.createdAt.toLocaleDateString()}
+  </strong>
+
+  <br>
+
+  ${o.get("descricao") || ""}
+
+ </div>
+
+ `).join("");
+
+}
+
+async function salvarRelatorio(){
+
+ const Relatorio =
+ Parse.Object.extend(
+  "Relatorio"
+ );
+
+ const Colaborador =
+ Parse.Object.extend(
+  "Colaborador"
+ );
+
+ const c =
+ new Colaborador();
+
+ c.id =
+ colaboradorAtual;
+
+ const r =
+ new Relatorio();
+
+ r.set(
+  "colaborador",
+  c
+ );
+
+ r.set(
+  "texto",
+  textoRelatorio.value
+ );
+
+ r.set(
+  "autor",
+  autor.value
+ );
+
+ r.set(
+  "periodoInicio",
+  new Date(
+   inicio.value
+  )
+ );
+
+ r.set(
+  "periodoFim",
+  new Date(
+   fim.value
+  )
+ );
+
+ await r.save();
+
+ alert(
+  "Relatório salvo com sucesso."
+ );
+
+}
+
+window.onload =
+ carregarLojas;
+
+</script>
+
+</body>
+</html>
